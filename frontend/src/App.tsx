@@ -12,8 +12,7 @@ import { useAuth } from './auth/AuthProvider';
 
 export type { SectionType } from './hooks/useAnalysisSession';
 
-function App() {
-  const { status } = useAuth();
+function SignedInApp() {
   const job = useJobData();
   const { section, setSection, analysisData, analysisStarted, showResult, clearResult } = useAnalysisSession(
     job?.jobDescription ? jobKey(job.jobDescription) : null,
@@ -21,11 +20,6 @@ function App() {
   const [showFeedbackMenu, setShowFeedbackMenu] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-
-  if (status === 'loading') {
-    return <div className="flex h-full items-center justify-center text-sm text-gray-400">Loading…</div>;
-  }
-  if (status === 'signedOut') return <SignInScreen />;
 
   return (
     <div className="relative flex h-full w-full overflow-hidden bg-white">
@@ -59,6 +53,16 @@ function App() {
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
     </div>
   );
+}
+
+function App() {
+  const { status, userId, email } = useAuth();
+  if (status === 'loading') {
+    return <div className="flex h-full items-center justify-center text-sm text-gray-400">Loading…</div>;
+  }
+  if (status === 'signedOut') return <SignInScreen />;
+  // Unmount account state on sign-out; never restore the previous user's results after sign-in.
+  return <SignedInApp key={userId ?? email} />;
 }
 
 export default App;

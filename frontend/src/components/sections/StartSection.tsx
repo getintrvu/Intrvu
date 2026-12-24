@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import type { AnalysisData } from '../../types/AnalysisData';
 import { useAuth } from '../../auth/AuthProvider';
@@ -61,6 +61,11 @@ const StartSection: React.FC<StartSectionProps> = ({ onResult, onOpenSettings })
   const [cached, setCached] = useState<CachedAnalysis | null>(null);
   // Set when the server says today's analyses are used up, even if the usage count has not loaded yet.
   const [quotaHit, setQuotaHit] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   // Restore the resume from the last session.
   useEffect(() => {
@@ -133,8 +138,15 @@ const StartSection: React.FC<StartSectionProps> = ({ onResult, onOpenSettings })
     setError(null);
     try {
       const result = await analyzeResume(file, job, await getToken(), byok);
-      void analysisKey(file, job.jobDescription, engine).then((key) => saveAnalysis(key, result));
-      onResult(result, jobKey(job.jobDescription)); // the job as it was when Analyze was clicked
+      if (!mounted.current) return;
+      // Finish the optional cache write before showing results. A late request must not restore
+      // private results after this account's UI has been unmounted by sign-out.
+      try {
+        const key = await analysisKey(file, job.jobDescription, engine);
+        if (!mounted.current) return;
+        await saveAnalysis(key, result);
+      } catch { /* caching is optional */ }
+      if (mounted.current) onResult(result, jobKey(job.jobDescription));
     } catch (err) {
       if (err instanceof ApiError && err.code === 'quota_exceeded') {
         // One clear message (below the button) instead of an error on top of it.
@@ -143,8 +155,10 @@ const StartSection: React.FC<StartSectionProps> = ({ onResult, onOpenSettings })
         setError({ message: userMessage(err), keyProblem: err instanceof ApiError && KEY_ERROR_CODES.has(err.code) });
       }
     } finally {
-      setIsAnalyzing(false);
-      void refreshUsage();
+      if (mounted.current) {
+        setIsAnalyzing(false);
+        void refreshUsage();
+      }
     }
   };
 
@@ -236,7 +250,7 @@ const StartSection: React.FC<StartSectionProps> = ({ onResult, onOpenSettings })
 
       {cached && !isAnalyzing && (
         <p className="mb-2 text-center text-xs text-gray-500">
-          Saved result from {new Date(cached.savedAt).toLocaleString()}. The same resume and job always give the same result.{' '}
+          Saved result from {new Date(cached.savedAt).toLocaleString()}. A fresh analysis may produce different results.{' '}
           <button
             onClick={() => void handleAnalyze(true)}
             disabled={!ready || outOfQuota}

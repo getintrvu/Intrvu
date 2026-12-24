@@ -67,10 +67,9 @@ def _count_images(page) -> int:
     return sum(1 for ref in xobjects.values() if ref.get_object().get("/Subtype") == "/Image")
 
 
-def analyze_layout(data: bytes, max_pages: int = 10) -> LayoutReport:
+def analyze_reader(reader: PdfReader, max_pages: int = 10) -> LayoutReport:
     report = LayoutReport()
     try:
-        reader = PdfReader(io.BytesIO(data))
         for page in reader.pages[:max_pages]:
             try:
                 report.side_by_side_lines += _side_by_side_lines(page.extract_text(extraction_mode="layout") or "")
@@ -101,6 +100,15 @@ def analyze_layout(data: bytes, max_pages: int = 10) -> LayoutReport:
             )
         )
     return report
+
+
+def analyze_layout(data: bytes, max_pages: int = 10) -> LayoutReport:
+    try:
+        reader = PdfReader(io.BytesIO(data))
+    except Exception:
+        logger.info("Layout check skipped: PDF could not be analyzed")
+        return LayoutReport()
+    return analyze_reader(reader, max_pages)
 
 
 # Section headings applicant tracking systems recognise. Anything else is "non-standard".

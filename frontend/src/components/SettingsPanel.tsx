@@ -42,6 +42,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
     try {
       const result = await checkKey(await getToken(), candidate);
       await saveByok(candidate);
+      setUseOwnKey(true);
       setApiKey('');
       setStatus({ kind: 'ok', message: `Your ${info.label} key works (${result.model}). Analyses will use it from now on.` });
     } catch (err) {
@@ -73,7 +74,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
         <p className="text-[13px] leading-relaxed text-gray-500">Choose which AI analyzes your resume.</p>
 
         <div className="space-y-2" role="radiogroup" aria-label="AI source">
-          <button role="radio" aria-checked={!own} onClick={() => setUseOwnKey(false)} className={optionClass(!own)}>
+          <button role="radio" aria-checked={!own} disabled={busy} onClick={() => void handleRemove().catch((err) => setStatus({ kind: 'error', message: userMessage(err) }))} className={optionClass(!own)}>
             <Sparkles className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#4f46e5]" />
             <span>
               <span className="block text-sm font-semibold text-gray-800">IntrvuFit AI</span>
@@ -84,7 +85,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
             </span>
           </button>
 
-          <button role="radio" aria-checked={own} onClick={() => setUseOwnKey(true)} className={optionClass(own)}>
+          <button role="radio" aria-checked={own} disabled={busy} onClick={() => setUseOwnKey(true)} className={optionClass(own)}>
             <KeyRound className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#4f46e5]" />
             <span>
               <span className="block text-sm font-semibold text-gray-800">My own API key</span>

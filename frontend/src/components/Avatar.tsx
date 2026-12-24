@@ -28,7 +28,7 @@ const Avatar: React.FC<AvatarProps> = ({ url, name, className = 'h-10 w-10' }) =
         src={source}
         alt={name ? `${name}'s profile picture` : 'Profile picture'}
         className={`${base} object-cover`}
-        // Google's picture hosts can refuse requests that carry a referrer.
+        // Provider picture hosts (e.g. LinkedIn, Google) can refuse requests that carry a referrer.
         referrerPolicy="no-referrer"
         draggable={false}
         onError={() => setFailed(true)}

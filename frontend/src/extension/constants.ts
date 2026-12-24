@@ -17,7 +17,22 @@ export const MESSAGES = {
   togglePanel: 'TOGGLE_PANEL',
   openPanel: 'OPEN_PANEL',
   urlChanged: 'URL_CHANGED',
+  getTabId: 'GET_PANEL_TAB_ID',
+  setJobData: 'SET_TAB_JOB_DATA',
+  clearJobData: 'CLEAR_TAB_JOB_DATA',
+  getPanelWidth: 'GET_PANEL_WIDTH',
+  setPanelWidth: 'SET_PANEL_WIDTH',
 } as const;
+
+export const tabJobKey = (tabId: number) => `${STORAGE_KEYS.jobData}:${tabId}`;
+
+/** The iframe is bound to its owning tab, even while another tab is active. */
+export function panelTabId(search = window.location.search): number | null {
+  const value = new URLSearchParams(search).get('tabId');
+  if (value === null || !/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : null;
+}
 
 /** Posted by the panel iframe to its parent page. */
 export const FRAME_MESSAGES = {

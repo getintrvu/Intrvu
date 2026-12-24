@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { STORAGE_KEYS } from '../extension/constants';
+import { STORAGE_KEYS, panelTabId, tabJobKey } from '../extension/constants';
 import { getItem, onItemChanged } from '../lib/storage';
 import type { JobData } from '../types/JobData';
 
@@ -9,8 +9,18 @@ export function useJobData(): JobData | undefined {
 
   useEffect(() => {
     let active = true;
-    getItem<JobData>(STORAGE_KEYS.jobData).then((stored) => active && setJob(stored));
-    const unsubscribe = onItemChanged<JobData>(STORAGE_KEYS.jobData, setJob);
+    const tabId = panelTabId();
+    // Only the standalone development UI uses the legacy unscoped key.
+    if (tabId === null && window.location.protocol === 'chrome-extension:') return;
+    const key = tabId === null ? STORAGE_KEYS.jobData : tabJobKey(tabId);
+    let changed = false;
+    const unsubscribe = onItemChanged<JobData>(key, (value) => {
+      changed = true;
+      if (active) setJob(value);
+    });
+    getItem<JobData>(key).then((stored) => {
+      if (active && !changed) setJob(stored);
+    }).catch(() => undefined);
     return () => {
       active = false;
       unsubscribe();

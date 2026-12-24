@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, vi } from 'vitest';
 import StartSection from './StartSection';
 import { ApiError } from '../../api/client';
 import { quotaResetTime } from '../../lib/quota';
 
 const analyzeResume = vi.fn();
+const saveAnalysis = vi.fn();
 let usage: { used: number; limit: number; remaining: number } | null = null;
 let byok: { provider: 'gemini'; apiKey: string } | null = null;
 let cachedEntry: { key: string; savedAt: number; data: unknown } | null = null;
@@ -23,7 +24,7 @@ vi.mock('../../lib/resumeStore', () => ({
 vi.mock('../../lib/analysisCache', () => ({
   analysisKey: async () => 'key',
   getCachedAnalysis: async () => cachedEntry,
-  saveAnalysis: async () => undefined,
+  saveAnalysis: (...args: unknown[]) => saveAnalysis(...args),
 }));
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
@@ -36,6 +37,7 @@ const waitForResume = () => screen.findByText('cv.pdf');
 
 beforeEach(() => {
   analyzeResume.mockReset();
+  saveAnalysis.mockReset();
   usage = { used: 3, limit: 10, remaining: 7 };
   byok = null;
   cachedEntry = null;
@@ -125,4 +127,18 @@ it('still shows other problems as an error', async () => {
   fireEvent.click(mainButton());
   expect(await screen.findByRole('alert')).toHaveTextContent('That file is not a valid PDF.');
   expect(mainButton()).toBeEnabled();
+});
+
+it('discards an analysis that finishes after the account UI unmounts', async () => {
+  let finish!: (value: unknown) => void;
+  analyzeResume.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const onResult = vi.fn();
+  const view = render(<StartSection onResult={onResult} onOpenSettings={vi.fn()} />);
+  await waitForResume();
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(analyzeResume).toHaveBeenCalled());
+  view.unmount();
+  await act(async () => finish({ private: 'result' }));
+  expect(saveAnalysis).not.toHaveBeenCalled();
+  expect(onResult).not.toHaveBeenCalled();
 });

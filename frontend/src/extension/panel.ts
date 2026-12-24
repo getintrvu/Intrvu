@@ -1,5 +1,5 @@
 /** The slide-in side panel (an iframe of the extension UI) that the content script injects. */
-import { FRAME_MESSAGES, STORAGE_KEYS } from './constants';
+import { FRAME_MESSAGES, MESSAGES } from './constants';
 
 const PANEL_ID = 'intrvu-side-panel-container';
 const HANDLE_ID = 'intrvu-resize-handle';
@@ -17,6 +17,7 @@ export class SidePanel {
   private overlay: HTMLElement | null = null;
   private width = DEFAULT_WIDTH;
   private visible = false;
+  private creating: Promise<void> | null = null;
   /** Set when the user closes the panel, so automatic opening stops for this page session. */
   private dismissedByUser = false;
 
@@ -24,6 +25,7 @@ export class SidePanel {
     private readonly onVisibilityChange: (visible: boolean) => void,
     /** Reports how far the panel's left edge is from the window's right edge (0 when closed). */
     private readonly onOffsetChange: (px: number) => void,
+    private readonly tabId: number,
   ) {
     window.addEventListener('message', this.handleFrameMessage);
   }
@@ -59,12 +61,26 @@ export class SidePanel {
     this.onVisibilityChange(visible);
   }
 
-  private async ensureCreated() {
+  private ensureCreated(): Promise<void> {
+    if (!this.creating) {
+      this.creating = this.create().catch((error) => {
+        this.creating = null;
+        throw error;
+      });
+    }
+    return this.creating;
+  }
+
+  private async create() {
     if (this.container) return;
 
-    const stored = await chrome.storage.local.get(STORAGE_KEYS.panelWidth);
-    const savedWidth = Number(stored[STORAGE_KEYS.panelWidth]);
-    if (Number.isFinite(savedWidth) && savedWidth >= MIN_WIDTH) this.width = Math.min(savedWidth, MAX_WIDTH);
+    try {
+      const stored = await chrome.runtime.sendMessage({ action: MESSAGES.getPanelWidth });
+      const savedWidth = Number(stored?.width);
+      if (Number.isFinite(savedWidth) && savedWidth >= MIN_WIDTH) this.width = Math.min(savedWidth, MAX_WIDTH);
+    } catch {
+      /* keep default width */
+    }
 
     this.injectStyles();
 
@@ -81,7 +97,7 @@ export class SidePanel {
 
     const iframe = document.createElement('iframe');
     iframe.id = IFRAME_ID;
-    iframe.src = chrome.runtime.getURL('index.html');
+    iframe.src = `${chrome.runtime.getURL('index.html')}?tabId=${this.tabId}`;
     iframe.title = 'IntrvuFit';
     content.appendChild(iframe);
 
@@ -136,6 +152,6 @@ export class SidePanel {
     this.overlay?.classList.remove('active');
     document.removeEventListener('mousemove', this.doResize);
     document.removeEventListener('mouseup', this.stopResize);
-    void chrome.storage.local.set({ [STORAGE_KEYS.panelWidth]: this.width });
+    void chrome.runtime.sendMessage({ action: MESSAGES.setPanelWidth, width: this.width }).catch(() => undefined);
   };
 }

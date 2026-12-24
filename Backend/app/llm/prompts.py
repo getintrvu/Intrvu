@@ -1,5 +1,8 @@
 """Prompts. Resume and job text are untrusted data: they are fenced and the model is told never
 to follow instructions found inside them."""
+import re
+
+_FENCE_TAG_RE = re.compile(r"</?\s*(?:resume|job_posting)\b[^>]*>", re.IGNORECASE)
 
 SYSTEM = (
     "You are a precise resume analyst. You extract evidence from a resume and return it as JSON "
@@ -15,8 +18,8 @@ SYSTEM = (
 
 
 def _fence(tag: str, text: str) -> str:
-    # Prevent the data from closing its own fence.
-    safe = text.replace(f"</{tag}>", "").replace(f"<{tag}>", "")
+    # Prevent untrusted text from closing/reopening either fence tag (including case/whitespace variants).
+    safe = _FENCE_TAG_RE.sub("", text)
     return f"<{tag}>\n{safe}\n</{tag}>"
 
 

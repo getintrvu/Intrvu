@@ -6,7 +6,7 @@ Chrome extension (Manifest V3) that compares your resume with the LinkedIn job y
 
 - **`src/extension/content.ts`**: the one content script, injected on LinkedIn job pages. It extracts the job posting (`jobExtractor.ts`), writes it to `chrome.storage.local`, shows the floating **Analyze** button (`launcher.ts`) and hosts the side panel (`panel.ts`), an iframe of the React UI.
 - **`src/extension/background.ts`**: service worker. Tells the page when LinkedIn navigates (single-page app), handles the toolbar click, and injects the content script into tabs that were already open at install time.
-- **`src/` (React app)**: the panel UI. Signs in with Google through Supabase (`src/auth`, `src/lib/supabase.ts`), calls the backend (`src/api/client.ts`) and renders the results.
+- **`src/` (React app)**: the panel UI. Signs in with Email + OTP or LinkedIn (OIDC) through Supabase (`src/auth`, `src/lib/supabase.ts`), calls the backend (`src/api/client.ts`) and renders the results.
 - The panel and the page only talk through `chrome.storage` and one validated `postMessage` (close button). Nothing is broadcast to the LinkedIn page.
 
 ## Setup
@@ -47,11 +47,17 @@ node scripts/generate-extension-key.mjs
 
 It writes `key.pem` (keep it private and backed up), and prints the `EXTENSION_PUBLIC_KEY` for `.env`, the id, the redirect URL for Supabase, and the value for the backend's `CHROME_EXTENSION_IDS`.
 
-### Google sign-in
+### Email + OTP and LinkedIn sign-in
 
-1. Google Cloud Console -> OAuth client (type: Web application). Authorized redirect URI: `https://<project>.supabase.co/auth/v1/callback`.
-2. Supabase -> Authentication -> Providers -> Google: paste the client id and secret.
+**LinkedIn (OIDC):**
+1. LinkedIn Developer Portal -> enable **Sign In with LinkedIn using OpenID Connect** and add `https://<project>.supabase.co/auth/v1/callback` as an Authorized Redirect URL.
+2. Supabase -> Authentication -> Providers -> **LinkedIn (OIDC)**: paste the client id and secret.
 3. Supabase -> Authentication -> URL configuration -> Redirect URLs: add `https://<extension-id>.chromiumapp.org/`.
+
+**Email + OTP (6-digit code):**
+1. Supabase -> Project Settings -> Authentication -> SMTP Settings: configure a Custom SMTP provider for production delivery.
+2. Supabase -> Authentication -> Providers -> Email: confirm Email OTP length is `6` (matching the shared project templates).
+3. Supabase -> Authentication -> Email Templates: include `{{ .Token }}` in **Confirm signup** and **Magic Link** (keep `{{ .ConfirmationURL }}` if another product sharing this project relies on clickable links).
 
 ## Bring your own key
 

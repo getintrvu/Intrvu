@@ -2,7 +2,7 @@
  * Content script for LinkedIn job pages: extracts the job posting, shows the launcher button,
  * and hosts the side panel. Bundled to a single classic script (see scripts/build-scripts.mjs).
  */
-import { ExtractedJob, MESSAGES, STORAGE_KEYS, isJobPostingUrl, isLinkedInJobUrl } from './constants';
+import { ExtractedJob, MESSAGES, isJobPostingUrl, isLinkedInJobUrl } from './constants';
 import { expandJobDescription, extractJob } from './jobExtractor';
 import { Launcher } from './launcher';
 import { SidePanel } from './panel';
@@ -16,10 +16,17 @@ declare global {
 const DEBOUNCE_MS = 500;
 const STALE_WINDOW_MS = 6000;
 
-function main() {
-  // The background worker re-injects this script into open tabs after install/update.
-  if (window.__INTRVU_LOADED__) return;
-  window.__INTRVU_LOADED__ = true;
+async function main() {
+  let tabId: number;
+  try {
+    const response = await chrome.runtime.sendMessage({ action: MESSAGES.getTabId });
+    if (!Number.isSafeInteger(response?.tabId) || response.tabId < 0) throw new Error('Missing owning tab');
+    tabId = response.tabId;
+  } catch {
+    window.__INTRVU_LOADED__ = false;
+    return;
+  }
+  await chrome.runtime.sendMessage({ action: MESSAGES.clearJobData }).catch(() => undefined);
 
   let lastKey = '';
   // After in-page navigation LinkedIn keeps showing the previous job for a moment. Ignore a result
@@ -33,21 +40,22 @@ function main() {
   const panel = new SidePanel(
     (visible) => launcher.setPanelVisible(visible),
     (offset) => launcher.setOffset(offset),
+    tabId,
   );
 
   const onJobPage = () => isLinkedInJobUrl(location.href);
 
   function publish(job: ExtractedJob) {
     current = job;
-    chrome.storage.local
-      .set({ [STORAGE_KEYS.jobData]: job, [STORAGE_KEYS.jobExtractedAt]: Date.now() })
+    chrome.runtime
+      .sendMessage({ action: MESSAGES.setJobData, job })
       .catch(() => undefined);
   }
 
   function clearJob() {
     lastKey = '';
     current = null;
-    chrome.storage.local.remove([STORAGE_KEYS.jobData, STORAGE_KEYS.jobExtractedAt]).catch(() => undefined);
+    chrome.runtime.sendMessage({ action: MESSAGES.clearJobData }).catch(() => undefined);
   }
 
   /** One extraction pass. Returns true when a job is available. */
@@ -101,34 +109,30 @@ function main() {
   // LinkedIn lazy-renders the description, so watch the DOM and re-extract (debounced).
   new MutationObserver(scheduleExtract).observe(document.body, { childList: true, subtree: true });
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  const handleMessage = async (message: { action?: string; type?: string }) => {
     switch (message?.action ?? message?.type) {
       case MESSAGES.ping:
-        sendResponse({ success: true, ready: true });
-        return false;
+        return { success: true, ready: true };
       case MESSAGES.getJobDetails:
-        if (!current) void extractWithRetry(6, 350);
-        sendResponse({ success: true, data: current });
-        return false;
+        if (!current) await extractWithRetry(6, 350);
+        return { success: true, data: current };
       case MESSAGES.extractNow:
-        void extractWithRetry(6, 350).then(() => sendResponse({ success: true, data: current }));
-        return true; // async response
+        await extractWithRetry(6, 350);
+        return { success: true, data: current };
       case MESSAGES.togglePanel:
-        panel.toggle();
-        sendResponse({ success: true, visible: panel.isVisible });
-        return false;
+        if (panel.isVisible) panel.close(true);
+        else await panel.open();
+        return { success: true, visible: panel.isVisible };
       case MESSAGES.openPanel:
-        void panel.open(); // explicit request (toolbar click on a tab that had no content script)
-        sendResponse({ success: true });
-        return false;
+        await panel.open();
+        return { success: true };
       case MESSAGES.urlChanged:
         handleNavigation();
-        sendResponse({ success: true });
-        return false;
+        return { success: true };
       default:
-        return false;
+        return { success: false };
     }
-  });
+  };
 
   // Initial state for the page we were injected into.
   launcher.setActive(onJobPage());
@@ -137,6 +141,29 @@ function main() {
     for (const delay of [900, 2200, 4000]) setTimeout(() => void extractWithRetry(3, 400), delay);
     autoOpenIfPosting();
   }
+  return handleMessage;
 }
 
-main();
+// Install the listener before asynchronous initialization, so the first toolbar click cannot
+// arrive between script injection and the owning-tab lookup completing.
+if (!window.__INTRVU_LOADED__) {
+  window.__INTRVU_LOADED__ = true;
+  const ready = main();
+  const listener: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (message, _sender, sendResponse) => {
+    if (message?.action === MESSAGES.getTabId) return false;
+    void ready.then(async (handle) => {
+      sendResponse(handle ? await handle(message) : { success: false });
+    }).catch(() => sendResponse({ success: false }));
+    return true;
+  };
+  chrome.runtime.onMessage.addListener(listener);
+  void ready.then((handle) => {
+    if (!handle) {
+      chrome.runtime.onMessage.removeListener(listener);
+      window.__INTRVU_LOADED__ = false;
+    }
+  }).catch(() => {
+    chrome.runtime.onMessage.removeListener(listener);
+    window.__INTRVU_LOADED__ = false;
+  });
+}

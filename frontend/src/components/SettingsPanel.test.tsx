@@ -105,3 +105,16 @@ it('goes back', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(onClose).toHaveBeenCalled();
 });
+
+it('persists the switch from a personal key to IntrvuFit AI after reopening settings', async () => {
+  await saveByok({ provider: 'gemini', apiKey: KEY });
+  const first = render(<SettingsPanel onClose={() => undefined} />);
+  await screen.findByText(/Using your Gemini key/);
+  fireEvent.click(screen.getByRole('radio', { name: /IntrvuFit AI/ }));
+  await waitFor(async () => expect(await getByok()).toBeNull());
+  await screen.findByText(/Analyses use IntrvuFit AI again/);
+  first.unmount();
+  render(<SettingsPanel onClose={() => undefined} />);
+  expect(screen.getByRole('radio', { name: /IntrvuFit AI/ })).toHaveAttribute('aria-checked', 'true');
+  expect(screen.queryByLabelText(/Gemini API key/)).not.toBeInTheDocument();
+});

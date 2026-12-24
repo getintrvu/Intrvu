@@ -1,6 +1,6 @@
 // Generates a fixed extension key so the extension id never changes between builds.
 //
-// The id is part of the Google/Supabase OAuth redirect URL (https://<id>.chromiumapp.org/) and of
+// The id is part of the LinkedIn/Supabase OAuth redirect URL (https://<id>.chromiumapp.org/) and of
 // the backend CORS origin (chrome-extension://<id>), so it must be stable.
 //
 //   node scripts/generate-extension-key.mjs

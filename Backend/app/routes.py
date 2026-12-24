@@ -12,8 +12,8 @@ from app.errors import bad_request, quota_exceeded
 from app.llm.client import LLM
 from app.llm.factory import ByokConfig, get_byok, get_request_llm
 from app.llm.models import KeyCheck
-from app.layout import analyze_layout
-from app.pdf import extract_resume_text
+from app.layout import LayoutReport, analyze_reader
+from app.pdf import parse_pdf
 from app.quota import QuotaService, UserDataService, get_quota_service, get_user_data_service
 from app.schemas import AnalyzeResponse, JobInput, KeyCheckResponse, UsageResponse
 from app.text import clean_text
@@ -71,14 +71,16 @@ async def analyze_resume(
     if not (resume.filename or "").lower().endswith(".pdf"):
         raise bad_request("invalid_pdf", "Only PDF resumes are supported.")
     data = await resume.read(settings.max_pdf_bytes + 1)  # never buffer more than the limit
-    resume_text = await run_in_threadpool(
-        extract_resume_text,
-        data,
-        max_bytes=settings.max_pdf_bytes,
-        max_pages=settings.max_pdf_pages,
-        max_chars=settings.max_resume_chars,
-    )
-    layout = await run_in_threadpool(analyze_layout, data, settings.max_pdf_pages)
+    def _parse_and_check_layout() -> tuple[str, LayoutReport]:
+        text, reader = parse_pdf(
+            data,
+            max_bytes=settings.max_pdf_bytes,
+            max_pages=settings.max_pdf_pages,
+            max_chars=settings.max_resume_chars,
+        )
+        return text, analyze_reader(reader, settings.max_pdf_pages)
+
+    resume_text, layout = await run_in_threadpool(_parse_and_check_layout)
 
     # Users who bring their own key pay their provider directly, so the daily quota (which exists to
     # cap our own AI spend) does not apply to them.

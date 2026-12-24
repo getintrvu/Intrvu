@@ -60,7 +60,7 @@ dependencies, and `.python-version` pins Python 3.12. `vercel.json` only sets `m
 Hobby maximum is 300 s) and keeps tests and migrations out of the bundle. Request bodies are limited to
 4.5 MB by Vercel, which is why uploads are capped at 4 MB.
 
-1. **Supabase:** the project is already set up (migration `supabase/migrations/0001_init.sql`, Google provider on).
+1. **Supabase:** the project is already set up (migration `supabase/migrations/0001_init.sql`, Email + OTP and LinkedIn OIDC providers).
 2. **Import the repo** in Vercel, with **Root Directory = `Backend`**. The framework is detected as FastAPI;
    leave the build and install commands empty.
 3. **Environment variables** (Project Settings -> Environment Variables, for Production):

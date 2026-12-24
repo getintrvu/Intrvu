@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import './LinkedInJobExtractor.css';
-import { MESSAGES, isLinkedInJobUrl } from '../extension/constants';
+import { MESSAGES, isLinkedInJobUrl, panelTabId } from '../extension/constants';
 import { useJobData } from '../hooks/useJobData';
 import type { JobData } from '../types/JobData';
 
 type Phase = 'checking' | 'notJobPage' | 'extracting' | 'ready' | 'failed';
 
 async function activeTab() {
+  const owner = panelTabId();
+  if (owner !== null) return chrome.tabs.get(owner);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
 }
@@ -54,7 +56,7 @@ const LinkedInJobExtractor: React.FC = () => {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const refresh = () => void activeTab().then((tab) => setOnJobPage(isLinkedInJobUrl(tab?.url)));
+    const refresh = () => void activeTab().then((tab) => setOnJobPage(isLinkedInJobUrl(tab?.url))).catch(() => setOnJobPage(false));
     refresh();
     chrome.tabs.onUpdated.addListener(refresh);
     return () => chrome.tabs.onUpdated.removeListener(refresh);
