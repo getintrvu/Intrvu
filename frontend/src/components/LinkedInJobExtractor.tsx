@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import './LinkedInJobExtractor.css';
 import { MESSAGES, isLinkedInJobUrl, panelTabId } from '../extension/constants';
 import { useJobData } from '../hooks/useJobData';
-import type { JobData } from '../types/JobData';
 
 type Phase = 'checking' | 'notJobPage' | 'extracting' | 'ready' | 'failed';
 
@@ -31,24 +30,9 @@ interface View {
   css: string;
 }
 
-/** Plain-language description of what was captured, so users can see what will be analyzed. */
-function describeJob(job: JobData): View {
-  const words = job.jobDescription.trim().split(/\s+/).length.toLocaleString();
-  const captured = `${words} words of the job description captured`;
-  if (job.jobTitle && job.company) {
-    return { icon: '✅', title: 'Job detected', detail: `${job.jobTitle} at ${job.company} · ${captured}`, css: 'status-valid' };
-  }
-  const missing = !job.jobTitle && !job.company ? 'job title and company' : !job.jobTitle ? 'job title' : 'company';
-  return {
-    icon: '✅',
-    title: 'Job description detected',
-    detail: `${captured}. We could not read the ${missing}, which does not affect the analysis.`,
-    css: 'status-warning',
-  };
-}
-
-/** Status chip showing which job the analysis will use. The content script does the extracting
- * and writes the result to storage; this component only reflects it (and can retry). */
+/** Refresh button for the captured job, or a status banner while there is no job yet. The content
+ * script does the extracting and writes the result to storage; this component only reflects it
+ * (and can retry). */
 const LinkedInJobExtractor: React.FC = () => {
   const job = useJobData();
   const [onJobPage, setOnJobPage] = useState<boolean | null>(null);
@@ -107,7 +91,22 @@ const LinkedInJobExtractor: React.FC = () => {
       css: 'status-invalid',
     },
   };
-  const { icon, title, detail, css } = job ? describeJob(job) : views[phase as Exclude<Phase, 'ready'>];
+
+  const refreshButton = (
+    <button
+      className="compact-refresh-btn"
+      onClick={retry}
+      disabled={retrying}
+      title="Read the page again"
+      aria-label="Read the job description again"
+    >
+      {retrying ? '…' : 'Refresh'}
+    </button>
+  );
+
+  if (phase === 'ready') return <div className="flex justify-end text-gray-600">{refreshButton}</div>;
+
+  const { icon, title, detail, css } = views[phase];
 
   return (
     <div className="linkedin-job-extractor-compact">
@@ -119,17 +118,7 @@ const LinkedInJobExtractor: React.FC = () => {
           <span className="status-title">{title}</span>
           {detail && <span className="status-detail">{detail}</span>}
         </span>
-        {(phase === 'extracting' || phase === 'failed' || phase === 'ready') && (
-          <button
-            className="compact-refresh-btn"
-            onClick={retry}
-            disabled={retrying}
-            title="Read the page again"
-            aria-label="Read the job description again"
-          >
-            {retrying ? '…' : 'Refresh'}
-          </button>
-        )}
+        {(phase === 'extracting' || phase === 'failed') && refreshButton}
       </div>
     </div>
   );

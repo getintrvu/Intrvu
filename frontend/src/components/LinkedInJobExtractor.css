@@ -59,18 +59,6 @@
   cursor: default;
 }
 
-.compact-status-indicator.status-valid {
-  background-color: #f0fdf4;
-  border-color: #86efac;
-  color: #166534;
-}
-
-.compact-status-indicator.status-warning {
-  background-color: #fffbeb;
-  border-color: #fcd34d;
-  color: #92400e;
-}
-
 .compact-status-indicator.status-invalid {
   background-color: #fef2f2;
   border-color: #fca5a5;

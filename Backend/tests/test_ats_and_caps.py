@@ -1,4 +1,6 @@
 """Spec v4: negative caps (section 5) and ATS formatting issues (section 12, appendix C)."""
+import pytest
+
 from app import scoring
 from app.layout import LayoutIssue, LayoutReport, analyze_layout, nonstandard_headings
 from app.llm.models import MissingSkill, RoleAssessment
@@ -21,12 +23,12 @@ def two_columns():
     return make_positioned_pdf(items)
 
 
-def dated_experience():
+def dated_experience(date="2019 - 2024", x=470):
     """Typical single-column resume: a right-aligned date on the same line as a company name."""
     items = []
     for i in range(15):
         items.append((50, 740 - i * 28, "Senior Engineer, Acme Corporation"))
-        items.append((470, 740 - i * 28, "2019 - 2024"))
+        items.append((x, 740 - i * 28, date))
         items.append((60, 726 - i * 28, "Built a payments platform used by merchants every day"))
     return make_positioned_pdf(items)
 
@@ -38,6 +40,30 @@ def test_a_single_column_resume_has_no_layout_issues():
 def test_right_aligned_dates_are_not_mistaken_for_columns():
     report = analyze_layout(dated_experience())
     assert report.issues == [], report
+
+
+@pytest.mark.parametrize(
+    "date",
+    [
+        "Jun 2026 - Present",
+        "Jan 2026 - June 2026",
+        "September 2022 to December 2024",
+        "01/2022 - 03/2024",
+        "GitHub Mar-Apr 2026",
+        "ExtensionJan-May 2025",
+        "Bengaluru, India Jun 2024 - Present",
+        "September 2024 - June",  # the year wrapped onto the next line
+        "September 2024 -",
+    ],
+)
+def test_long_right_aligned_dates_are_not_mistaken_for_columns(date):
+    report = analyze_layout(dated_experience(date, x=400))
+    assert report.side_by_side_lines == 0 and report.issues == []
+
+
+@pytest.mark.parametrize("text", ["RAG with LangChain, Activeloop, 2024", "Built and ran the payments platform for merchants since Jan 2024"])
+def test_column_text_that_mentions_a_date_still_counts(text):
+    assert analyze_layout(dated_experience(text, x=330)).issues
 
 
 def test_two_column_layout_is_flagged():
@@ -54,6 +80,7 @@ def test_a_pdf_that_cannot_be_analyzed_returns_an_empty_report():
 # ------------------------------------------------------------------ non-standard headings
 def test_standard_headings_are_recognised_whatever_the_spelling():
     standard = ["Work Experience", "EDUCATION", "Skills & Tools", "Professional Summary:", "Awards and Achievements", "Technical Skills"]
+    standard += ["EMPLOYMENT EXPERIENCE", "ADDITIONAL ACTIVITIES", "Achievements & Recognition"]
     assert nonstandard_headings(standard) == []
 
 

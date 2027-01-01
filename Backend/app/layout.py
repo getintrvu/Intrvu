@@ -16,7 +16,24 @@ logger = logging.getLogger(__name__)
 # A resume with this many separate "blocks side by side" lines is treated as multi-column / tabular.
 MIN_SIDE_BY_SIDE_LINES = 6
 MIN_BLOCK_CHARS = 15  # shorter right-hand text is a right-aligned date, not a column
+MAX_DATE_LABEL_CHARS = 30  # a link or location may sit in front of the date ("GitHub Mar-Apr 2026")
 MAX_IMAGES_BEFORE_EXCESSIVE = 3
+
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+_YEAR = r"(?:19|20)\d{2}"
+_MONTH_YEAR = rf"(?:{_MONTH}[\s,]*|\d{{1,2}}[/.]){_YEAR}"
+# A month alone, or nothing, can end a range: a long date may wrap ("September 2024 - June" / "2025").
+_RANGE_END = rf"(?:{_MONTH_YEAR}|{_YEAR}|{_MONTH}|present|current|now|ongoing|today)"
+# A date range or a month + year at the end of a block. A bare year is not enough: "RAG course, 2024"
+# is ordinary column content. No word boundary in front, because PDF extraction can glue the date to
+# the text before it ("GitHubOct-Dec 2025").
+_TRAILING_DATE = re.compile(
+    rf"(?:(?:{_MONTH_YEAR}|{_YEAR}|{_MONTH})\s*(?:[-\u2010-\u2015\u2212]+|to|until)\s*{_RANGE_END}?|{_MONTH_YEAR})\s*\)?$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -32,11 +49,17 @@ class LayoutReport:
     side_by_side_lines: int = 0
 
 
+def _is_right_aligned_date(block: str) -> bool:
+    """True for "Jun 2026 - Present", also with a short label in front ("GitHub Mar-Apr 2026")."""
+    match = _TRAILING_DATE.search(block)
+    return match is not None and match.start() <= MAX_DATE_LABEL_CHARS
+
+
 def _side_by_side_lines(layout_text: str) -> int:
     """Lines where two substantial blocks of text sit next to each other (columns or tables).
 
     pypdf's layout mode keeps horizontal spacing, so a column gap is a run of spaces. A short block
-    on the right (a right-aligned date) is not a column, so it does not count.
+    or a right-aligned date on the right is not a column, so it does not count.
     """
     lines = [line.rstrip() for line in layout_text.splitlines() if line.strip()]
     if not lines:
@@ -47,12 +70,15 @@ def _side_by_side_lines(layout_text: str) -> int:
 
     count = 0
     for line in lines:
-        # blocks of text separated by 4+ spaces: (start column, length)
-        blocks = [(m.start(), len(m.group())) for m in re.finditer(r"\S.*?(?=\s{4,}|\s*$)", line)]
+        # blocks of text separated by 4+ spaces: (start column, text)
+        blocks = [(m.start(), m.group()) for m in re.finditer(r"\S.*?(?=\s{4,}|\s*$)", line)]
         if len(blocks) < 2:
             continue
-        left_ok = blocks[0][1] >= 6 and blocks[0][0] < 0.3 * width
-        right_ok = any(length >= MIN_BLOCK_CHARS and start > 0.33 * width for start, length in blocks[1:])
+        left_ok = len(blocks[0][1]) >= 6 and blocks[0][0] < 0.3 * width
+        right_ok = any(
+            len(text) >= MIN_BLOCK_CHARS and start > 0.33 * width and not _is_right_aligned_date(text)
+            for start, text in blocks[1:]
+        )
         if left_ok and right_ok:
             count += 1
     return count
@@ -115,12 +141,13 @@ def analyze_layout(data: bytes, max_pages: int = 10) -> LayoutReport:
 _STANDARD_HEADINGS = (
     "summary|professional summary|executive summary|career summary|profile|professional profile|about|about me|"
     "objective|career objective|experience|work experience|professional experience|relevant experience|"
-    "employment|employment history|work history|career history|education|academic background|education and training|"
+    "employment|employment experience|employment history|additional experience|work history|career history|education|academic background|education and training|"
     "skills|technical skills|key skills|core skills|core competencies|skills and tools|skills and interests|"
     "projects|personal projects|selected projects|certifications|certificates|licenses|licenses and certifications|"
-    "awards|honors|honours|achievements|awards and achievements|accomplishments|publications|research|"
+    "awards|honors|honours|achievements|awards and achievements|awards and recognition|achievements and recognition|accomplishments|publications|research|"
     "volunteering|volunteer experience|volunteer work|languages|interests|hobbies|references|contact|contact information|"
-    "personal information|personal details|links|courses|training|leadership|activities|extracurricular activities"
+    "personal information|personal details|links|courses|training|leadership|activities|additional activities|extracurricular activities|"
+    "additional information"
 )
 _STANDARD = {h for h in _STANDARD_HEADINGS.split("|")}
 
